@@ -1,0 +1,267 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private authenticated user account, role profile, and legal clinician certificate metadata.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID." },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "role": { "type": "string", "enum": ["PATIENT", "DOCTOR", "PHARMACIST"] },
+        "licenseNumber": { "type": "string", "description": "MD-XXXX or RX-XXXX credential for clinicians." },
+        "clinicName": { "type": "string" },
+        "certificateAuthority": { "type": "string" },
+        "certificateFileName": { "type": "string" },
+        "certificateHash": { "type": "string" },
+        "certificateExpiryMs": { "type": "integer" },
+        "legalAttestationAccepted": { "type": "boolean" },
+        "faceEnrolled": { "type": "boolean" },
+        "faceConsentGranted": { "type": "boolean" },
+        "deviceTrustId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["userId", "displayName", "email", "role", "legalAttestationAccepted", "faceEnrolled", "faceConsentGranted", "deviceTrustId", "createdAt", "updatedAt"]
+    },
+    "PatientDirectoryEntry": {
+      "title": "PatientDirectoryEntry",
+      "description": "Non-PII clinical directory card for patient lookup and care team association.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string", "enum": ["PATIENT", "DOCTOR", "PHARMACIST"] },
+        "faceEnrolled": { "type": "boolean" },
+        "careTeamUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "role", "faceEnrolled", "careTeamUids", "createdAt", "updatedAt"]
+    },
+    "DoctorProfile": {
+      "title": "DoctorProfile",
+      "description": "Public legally certified doctor directory entry for network-wide prescription routing.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "specialty": { "type": "string" },
+        "licenseNumber": { "type": "string" },
+        "clinicName": { "type": "string" },
+        "certificateAuthority": { "type": "string" },
+        "certificateFileName": { "type": "string" },
+        "certificateHash": { "type": "string" },
+        "certificateExpiryMs": { "type": "integer" },
+        "legalAttestationAccepted": { "type": "boolean" },
+        "verified": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "specialty", "licenseNumber", "clinicName", "certificateAuthority", "certificateFileName", "certificateHash", "certificateExpiryMs", "legalAttestationAccepted", "verified", "createdAt", "updatedAt"]
+    },
+    "PharmacyProfile": {
+      "title": "PharmacyProfile",
+      "description": "Public legally certified pharmacy directory entry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "pharmacistName": { "type": "string" },
+        "pharmacyName": { "type": "string" },
+        "licenseNumber": { "type": "string" },
+        "certificateAuthority": { "type": "string" },
+        "certificateFileName": { "type": "string" },
+        "certificateHash": { "type": "string" },
+        "certificateExpiryMs": { "type": "integer" },
+        "legalAttestationAccepted": { "type": "boolean" },
+        "verified": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "pharmacistName", "pharmacyName", "licenseNumber", "certificateAuthority", "certificateFileName", "certificateHash", "certificateExpiryMs", "legalAttestationAccepted", "verified", "createdAt", "updatedAt"]
+    },
+    "ConsultationRequest": {
+      "title": "ConsultationRequest",
+      "description": "Patient symptom and tablet suggestion inquiry open for verified doctor clinical evaluation.",
+      "type": "object",
+      "properties": {
+        "patientUid": { "type": "string" },
+        "patientName": { "type": "string" },
+        "symptoms": { "type": "string" },
+        "suggestedTablet": { "type": "string" },
+        "suggestedDosage": { "type": "string" },
+        "patientNotes": { "type": "string" },
+        "status": { "type": "string", "enum": ["OPEN_FOR_DOCTOR_REVIEW", "PRESCRIBED", "DECLINED"] },
+        "reviewingDoctorUid": { "type": "string" },
+        "reviewingDoctorName": { "type": "string" },
+        "doctorNotes": { "type": "string" },
+        "issuedPrescriptionId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["patientUid", "patientName", "symptoms", "suggestedTablet", "status", "createdAt", "updatedAt"]
+    },
+    "FaceEmbedding": {
+      "title": "FaceEmbedding",
+      "description": "Numerical facial landmark embedding vector and explicit biometric consent (no raw images stored).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "embeddingVector": { "type": "array" },
+        "anglesCaptured": { "type": "array" },
+        "consentGranted": { "type": "boolean" },
+        "modelVersion": { "type": "string" },
+        "deviceTrustId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "embeddingVector", "anglesCaptured", "consentGranted", "modelVersion", "deviceTrustId", "createdAt", "updatedAt"]
+    },
+    "Prescription": {
+      "title": "Prescription",
+      "description": "Digitally signed doctor prescription header.",
+      "type": "object",
+      "properties": {
+        "patientUid": { "type": "string" },
+        "patientName": { "type": "string" },
+        "doctorUid": { "type": "string" },
+        "doctorName": { "type": "string" },
+        "doctorLicense": { "type": "string" },
+        "doctorSigned": { "type": "boolean" },
+        "signatureHash": { "type": "string" },
+        "diagnosis": { "type": "string" },
+        "notes": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "COMPLETED", "REVOKED", "EXPIRED"] },
+        "refillLimit": { "type": "integer" },
+        "refillsRemaining": { "type": "integer" },
+        "dispensedCount": { "type": "integer" },
+        "expiresAtEpochMs": { "type": "integer" },
+        "lastDispensedByUid": { "type": "string" },
+        "lastDispensedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["patientUid", "patientName", "doctorUid", "doctorName", "doctorLicense", "doctorSigned", "signatureHash", "diagnosis", "status", "refillLimit", "refillsRemaining", "dispensedCount", "expiresAtEpochMs", "createdAt", "updatedAt"]
+    },
+    "PrescriptionItem": {
+      "title": "PrescriptionItem",
+      "description": "Read-only doctor-prescribed medication item tied to an active Prescription.",
+      "type": "object",
+      "properties": {
+        "prescriptionId": { "type": "string" },
+        "patientUid": { "type": "string" },
+        "doctorUid": { "type": "string" },
+        "medicineName": { "type": "string" },
+        "dosage": { "type": "string" },
+        "frequency": { "type": "string" },
+        "durationDays": { "type": "integer" },
+        "instructions": { "type": "string" },
+        "refillsAuthorized": { "type": "integer" },
+        "dispensedCount": { "type": "integer" },
+        "status": { "type": "string", "enum": ["ACTIVE", "COMPLETED", "REVOKED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["prescriptionId", "patientUid", "doctorUid", "medicineName", "dosage", "frequency", "durationDays", "refillsAuthorized", "dispensedCount", "status", "createdAt", "updatedAt"]
+    },
+    "PrescriptionUpload": {
+      "title": "PrescriptionUpload",
+      "description": "Patient-submitted external prescription image/PDF metadata awaiting doctor verification.",
+      "type": "object",
+      "properties": {
+        "patientUid": { "type": "string" },
+        "patientName": { "type": "string" },
+        "documentTitle": { "type": "string" },
+        "documentMimeType": { "type": "string" },
+        "documentHash": { "type": "string" },
+        "patientNote": { "type": "string" },
+        "reviewerUids": { "type": "array" },
+        "status": { "type": "string", "enum": ["PENDING_DOCTOR_VERIFICATION", "APPROVED", "REJECTED"] },
+        "verifiedDoctorUid": { "type": "string" },
+        "doctorNotes": { "type": "string" },
+        "issuedPrescriptionId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["patientUid", "patientName", "documentTitle", "documentMimeType", "documentHash", "reviewerUids", "status", "createdAt", "updatedAt"]
+    },
+    "PharmacyPass": {
+      "title": "PharmacyPass",
+      "description": "Face-unlockable QR pickup pass linked to an active doctor prescription.",
+      "type": "object",
+      "properties": {
+        "passCode": { "type": "string" },
+        "patientUid": { "type": "string" },
+        "patientName": { "type": "string" },
+        "prescriptionId": { "type": "string" },
+        "faceMatchScore": { "type": "number" },
+        "expiresAtEpochMs": { "type": "integer" },
+        "status": { "type": "string", "enum": ["ACTIVE", "REDEEMED", "EXPIRED"] },
+        "redeemedByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["passCode", "patientUid", "patientName", "prescriptionId", "faceMatchScore", "expiresAtEpochMs", "status", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable security and clinical action audit log.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string" },
+        "actorRole": { "type": "string", "enum": ["PATIENT", "DOCTOR", "PHARMACIST"] },
+        "action": { "type": "string" },
+        "targetId": { "type": "string" },
+        "details": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorRole", "action", "targetId", "details", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profiles with RBAC role and legal certificate credentials."
+    },
+    "/patient_directory/{userId}": {
+      "schema": { "$ref": "#/entities/PatientDirectoryEntry" },
+      "description": "Non-PII clinical directory entry for patient selection."
+    },
+    "/doctors/{doctorId}": {
+      "schema": { "$ref": "#/entities/DoctorProfile" },
+      "description": "Public legally certified doctor directory."
+    },
+    "/pharmacies/{pharmacyId}": {
+      "schema": { "$ref": "#/entities/PharmacyProfile" },
+      "description": "Public legally certified pharmacy directory."
+    },
+    "/consultation_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/ConsultationRequest" },
+      "description": "Patient tablet suggestion and consultation queue for verified doctors."
+    },
+    "/face_embeddings/{userId}": {
+      "schema": { "$ref": "#/entities/FaceEmbedding" },
+      "description": "Numerical facial landmark embedding vectors and consent flags."
+    },
+    "/prescriptions/{rxId}": {
+      "schema": { "$ref": "#/entities/Prescription" },
+      "description": "Digitally signed doctor prescriptions."
+    },
+    "/prescription_items/{itemId}": {
+      "schema": { "$ref": "#/entities/PrescriptionItem" },
+      "description": "Read-only prescribed medication items linked to prescriptions."
+    },
+    "/prescription_uploads/{uploadId}": {
+      "schema": { "$ref": "#/entities/PrescriptionUpload" },
+      "description": "Patient-uploaded external prescriptions pending doctor verification."
+    },
+    "/pharmacy_passes/{passId}": {
+      "schema": { "$ref": "#/entities/PharmacyPass" },
+      "description": "Face-unlocked QR pickup passes for pharmacy verification."
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable audit log for sensitive clinical and biometric events."
+    }
+  }
+}

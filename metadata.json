@@ -1,0 +1,6 @@
+{
+  "name": "Coach Pharm",
+  "description": "Telemedicine and digital prescription verification app with face-unlockable pharmacy passes and strict doctor-only medication enforcement.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

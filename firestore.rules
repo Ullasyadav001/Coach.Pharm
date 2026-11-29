@@ -1,0 +1,603 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 1. Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isTimestampValid(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function callerUserDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function callerUserExists() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function hasValidLegalCert(doc) {
+      return ('certificateAuthority' in doc) && doc.certificateAuthority is string && doc.certificateAuthority.size() >= 2 &&
+        ('certificateHash' in doc) && doc.certificateHash is string && doc.certificateHash.size() >= 8 &&
+        ('certificateExpiryMs' in doc) && doc.certificateExpiryMs is int && doc.certificateExpiryMs > 0 &&
+        ('legalAttestationAccepted' in doc) && doc.legalAttestationAccepted == true;
+    }
+
+    function isVerifiedDoctor() {
+      return isSignedIn() &&
+        callerUserExists() &&
+        callerUserDoc().role == 'DOCTOR' &&
+        ('licenseNumber' in callerUserDoc()) &&
+        callerUserDoc().licenseNumber is string &&
+        callerUserDoc().licenseNumber.matches('^MD-[0-9]{4,8}$') &&
+        hasValidLegalCert(callerUserDoc());
+    }
+
+    function isVerifiedPharmacist() {
+      return isSignedIn() &&
+        callerUserExists() &&
+        callerUserDoc().role == 'PHARMACIST' &&
+        ('licenseNumber' in callerUserDoc()) &&
+        callerUserDoc().licenseNumber is string &&
+        callerUserDoc().licenseNumber.matches('^RX-[0-9]{4,8}$') &&
+        hasValidLegalCert(callerUserDoc());
+    }
+
+    function isClinician() {
+      return isVerifiedDoctor() || isVerifiedPharmacist();
+    }
+
+    // --- ENTITY VALIDATION HELPERS ---
+
+    function isValidUserProfile(data) {
+      let validRole = data.role in ['PATIENT', 'DOCTOR', 'PHARMACIST'];
+      let validClinicianCert = (
+        data.role == 'PATIENT' &&
+        (!('licenseNumber' in data) || data.licenseNumber == null || (data.licenseNumber is string && data.licenseNumber.size() <= 32)) &&
+        (!('certificateAuthority' in data) || data.certificateAuthority == null || (data.certificateAuthority is string && data.certificateAuthority.size() <= 100)) &&
+        (!('certificateFileName' in data) || data.certificateFileName == null || (data.certificateFileName is string && data.certificateFileName.size() <= 120)) &&
+        (!('certificateHash' in data) || data.certificateHash == null || (data.certificateHash is string && data.certificateHash.size() <= 128)) &&
+        (!('certificateExpiryMs' in data) || data.certificateExpiryMs == null || data.certificateExpiryMs is int) &&
+        data.legalAttestationAccepted is bool
+      ) || (
+        (
+          (data.role == 'DOCTOR' && ('licenseNumber' in data) && data.licenseNumber is string && data.licenseNumber.matches('^MD-[0-9]{4,8}$')) ||
+          (data.role == 'PHARMACIST' && ('licenseNumber' in data) && data.licenseNumber is string && data.licenseNumber.matches('^RX-[0-9]{4,8}$'))
+        ) &&
+        ('certificateAuthority' in data) && data.certificateAuthority is string && data.certificateAuthority.size() >= 2 && data.certificateAuthority.size() <= 100 &&
+        ('certificateFileName' in data) && data.certificateFileName is string && data.certificateFileName.size() >= 1 && data.certificateFileName.size() <= 120 &&
+        ('certificateHash' in data) && data.certificateHash is string && data.certificateHash.size() >= 8 && data.certificateHash.size() <= 128 &&
+        ('certificateExpiryMs' in data) && data.certificateExpiryMs is int && data.certificateExpiryMs > 0 &&
+        data.legalAttestationAccepted is bool && data.legalAttestationAccepted == true
+      );
+
+      return data.userId is string && data.userId == request.auth.uid &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+        validRole &&
+        validClinicianCert &&
+        (!('clinicName' in data) || data.clinicName == null || (data.clinicName is string && data.clinicName.size() <= 100)) &&
+        data.faceEnrolled is bool &&
+        data.faceConsentGranted is bool &&
+        data.deviceTrustId is string && data.deviceTrustId.size() >= 1 && data.deviceTrustId.size() <= 64 &&
+        isTimestampValid(data.createdAt) &&
+        isTimestampValid(data.updatedAt);
+    }
+
+    function isValidPatientDirectoryEntry(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.role in ['PATIENT', 'DOCTOR', 'PHARMACIST'] &&
+        data.faceEnrolled is bool &&
+        data.careTeamUids is list && data.careTeamUids.size() <= 20 &&
+        (data.careTeamUids.size() == 0 || data.careTeamUids[0] is string) &&
+        isTimestampValid(data.createdAt) &&
+        isTimestampValid(data.updatedAt);
+    }
+
+    function isValidDoctorProfile(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.specialty is string && data.specialty.size() >= 1 && data.specialty.size() <= 80 &&
+        data.licenseNumber is string && data.licenseNumber.matches('^MD-[0-9]{4,8}$') &&
+        data.clinicName is string && data.clinicName.size() >= 1 && data.clinicName.size() <= 100 &&
+        data.certificateAuthority is string && data.certificateAuthority.size() >= 2 && data.certificateAuthority.size() <= 100 &&
+        data.certificateFileName is string && data.certificateFileName.size() >= 1 && data.certificateFileName.size() <= 120 &&
+        data.certificateHash is string && data.certificateHash.size() >= 8 && data.certificateHash.size() <= 128 &&
+        data.certificateExpiryMs is int && data.certificateExpiryMs > 0 &&
+        data.legalAttestationAccepted is bool && data.legalAttestationAccepted == true &&
+        data.verified is bool &&
+        isTimestampValid(data.createdAt) &&
+        isTimestampValid(data.updatedAt);
+    }
+
+    function isValidPharmacyProfile(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+        data.pharmacistName is string && data.pharmacistName.size() >= 1 && data.pharmacistName.size() <= 80 &&
+        data.pharmacyName is string && data.pharmacyName.size() >= 1 && data.pharmacyName.size() <= 100 &&
+        data.licenseNumber is string && data.licenseNumber.matches('^RX-[0-9]{4,8}$') &&
+        data.certificateAuthority is string && data.certificateAuthority.size() >= 2 && data.certificateAuthority.size() <= 100 &&
+        data.certificateFileName is string && data.certificateFileName.size() >= 1 && data.certificateFileName.size() <= 120 &&
+        data.certificateHash is string && data.certificateHash.size() >= 8 && data.certificateHash.size() <= 128 &&
+        data.certificateExpiryMs is int && data.certificateExpiryMs > 0 &&
+        data.legalAttestationAccepted is bool && data.legalAttestationAccepted == true &&
+        data.verified is bool &&
+        isTimestampValid(data.createdAt) &&
+        isTimestampValid(data.updatedAt);
+    }
+
+    function isValidConsultationRequest(data) {
+      return data.patientUid is string && isValidId(data.patientUid) &&
+        data.patientName is string && data.patientName.size() >= 1 && data.patientName.size() <= 80 &&
+        data.symptoms is string && data.symptoms.size() >= 2 && data.symptoms.size() <= 300 &&
+        data.suggestedTablet is string && data.suggestedTablet.size() >= 1 && data.suggestedTablet.size() <= 120 &&
+        (!('suggestedDosage' in data) || data.suggestedDosage == null || (data.suggestedDosage is string && data.suggestedDosage.size() <= 80)) &&
+        (!('patientNotes' in data) || data.patientNotes == null || (data.patientNotes is string && data.patientNotes.size() <= 300)) &&
+        data.status in ['OPEN_FOR_DOCTOR_REVIEW', 'PRESCRIBED', 'DECLINED'] &&
+        (!('reviewingDoctorUid' in data) || data.reviewingDoctorUid == null || (data.reviewingDoctorUid is string && isValidId(data.reviewingDoctorUid))) &&
+        (!('reviewingDoctorName' in data) || data.reviewingDoctorName == null || (data.reviewingDoctorName is string && data.reviewingDoctorName.size() <= 80)) &&
+        (!('doctorNotes' in data) || data.doctorNotes == null || (data.doctorNotes is string && data.doctorNotes.size() <= 400)) &&
+        (!('issuedPrescriptionId' in data) || data.issuedPrescriptionId == null || (data.issuedPrescriptionId is string && isValidId(data.issuedPrescriptionId))) &&
+        isTimestampValid(data.createdAt) &&
+        isTimestampValid(data.updatedAt);
+    }
+
+    function isValidFaceEmbedding(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+        data.embeddingVector is list && data.embeddingVector.size() >= 12 && data.embeddingVector.size() <= 64 &&
+        data.embeddingVector[0] is number &&
+        data.anglesCaptured is list && data.anglesCaptured.size() >= 1 && data.anglesCaptured.size() <= 6 &&
+        data.anglesCaptured[0] is string &&
+        data.consentGranted is bool && data.consentGranted == true &&
+        data.modelVersion is string && data.modelVersion.size() >= 1 && data.modelVersion.size() <= 40 &&
+        data.deviceTrustId is string && data.deviceTrustId.size() >= 1 && data.deviceTrustId.size() <= 64 &&
+        isTimestampValid(data.createdAt) &&
+        isTimestampValid(data.updatedAt);
+    }
+
+    function isValidPrescription(data) {
+      return data.patientUid is string && isValidId(data.patientUid) &&
+        data.patientName is string && data.patientName.size() >= 1 && data.patientName.size() <= 80 &&
+        data.doctorUid is string && isValidId(data.doctorUid) &&
+        data.doctorName is string && data.doctorName.size() >= 1 && data.doctorName.size() <= 80 &&
+        data.doctorLicense is string && data.doctorLicense.matches('^MD-[0-9]{4,8}$') &&
+        data.doctorSigned is bool && data.doctorSigned == true &&
+        data.signatureHash is string && data.signatureHash.size() >= 8 && data.signatureHash.size() <= 128 &&
+        data.diagnosis is string && data.diagnosis.size() >= 1 && data.diagnosis.size() <= 160 &&
+        (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 500)) &&
+        data.status in ['ACTIVE', 'COMPLETED', 'REVOKED', 'EXPIRED'] &&
+        data.refillLimit is int && data.refillLimit >= 1 && data.refillLimit <= 12 &&
+        data.refillsRemaining is int && data.refillsRemaining >= 0 && data.refillsRemaining <= data.refillLimit &&
+        data.dispensedCount is int && data.dispensedCount >= 0 && data.dispensedCount <= data.refillLimit &&
+        data.expiresAtEpochMs is int && data.expiresAtEpochMs > 0 &&
+        (!('lastDispensedByUid' in data) || data.lastDispensedByUid == null || (data.lastDispensedByUid is string && isValidId(data.lastDispensedByUid))) &&
+        (!('lastDispensedAt' in data) || data.lastDispensedAt == null || isTimestampValid(data.lastDispensedAt)) &&
+        isTimestampValid(data.createdAt) &&
+        isTimestampValid(data.updatedAt);
+    }
+
+    function isValidPrescriptionItem(data) {
+      return data.prescriptionId is string && isValidId(data.prescriptionId) &&
+        data.patientUid is string && isValidId(data.patientUid) &&
+        data.doctorUid is string && isValidId(data.doctorUid) &&
+        data.medicineName is string && data.medicineName.size() >= 1 && data.medicineName.size() <= 120 &&
+        data.dosage is string && data.dosage.size() >= 1 && data.dosage.size() <= 80 &&
+        data.frequency is string && data.frequency.size() >= 1 && data.frequency.size() <= 80 &&
+        data.durationDays is int && data.durationDays >= 1 && data.durationDays <= 365 &&
+        (!('instructions' in data) || data.instructions == null || (data.instructions is string && data.instructions.size() <= 300)) &&
+        data.refillsAuthorized is int && data.refillsAuthorized >= 1 && data.refillsAuthorized <= 12 &&
+        data.dispensedCount is int && data.dispensedCount >= 0 && data.dispensedCount <= data.refillsAuthorized &&
+        data.status in ['ACTIVE', 'COMPLETED', 'REVOKED'] &&
+        isTimestampValid(data.createdAt) &&
+        isTimestampValid(data.updatedAt);
+    }
+
+    function isValidPrescriptionUpload(data) {
+      return data.patientUid is string && isValidId(data.patientUid) &&
+        data.patientName is string && data.patientName.size() >= 1 && data.patientName.size() <= 80 &&
+        data.documentTitle is string && data.documentTitle.size() >= 1 && data.documentTitle.size() <= 120 &&
+        data.documentMimeType is string && data.documentMimeType.size() >= 1 && data.documentMimeType.size() <= 60 &&
+        data.documentHash is string && data.documentHash.size() >= 8 && data.documentHash.size() <= 128 &&
+        (!('patientNote' in data) || data.patientNote == null || (data.patientNote is string && data.patientNote.size() <= 300)) &&
+        data.reviewerUids is list && data.reviewerUids.size() <= 10 &&
+        (data.reviewerUids.size() == 0 || data.reviewerUids[0] is string) &&
+        data.status in ['PENDING_DOCTOR_VERIFICATION', 'APPROVED', 'REJECTED'] &&
+        (!('verifiedDoctorUid' in data) || data.verifiedDoctorUid == null || (data.verifiedDoctorUid is string && isValidId(data.verifiedDoctorUid))) &&
+        (!('doctorNotes' in data) || data.doctorNotes == null || (data.doctorNotes is string && data.doctorNotes.size() <= 400)) &&
+        (!('issuedPrescriptionId' in data) || data.issuedPrescriptionId == null || (data.issuedPrescriptionId is string && isValidId(data.issuedPrescriptionId))) &&
+        isTimestampValid(data.createdAt) &&
+        isTimestampValid(data.updatedAt);
+    }
+
+    function isValidPharmacyPass(data) {
+      return data.passCode is string && data.passCode.size() >= 6 && data.passCode.size() <= 64 &&
+        data.patientUid is string && isValidId(data.patientUid) &&
+        data.patientName is string && data.patientName.size() >= 1 && data.patientName.size() <= 80 &&
+        data.prescriptionId is string && isValidId(data.prescriptionId) &&
+        data.faceMatchScore is number && data.faceMatchScore >= 0.70 && data.faceMatchScore <= 1.0 &&
+        data.expiresAtEpochMs is int && data.expiresAtEpochMs > 0 &&
+        data.status in ['ACTIVE', 'REDEEMED', 'EXPIRED'] &&
+        (!('redeemedByUid' in data) || data.redeemedByUid == null || (data.redeemedByUid is string && isValidId(data.redeemedByUid))) &&
+        isTimestampValid(data.createdAt) &&
+        isTimestampValid(data.updatedAt);
+    }
+
+    function isValidAuditLog(data) {
+      return data.actorUid is string && data.actorUid == request.auth.uid &&
+        data.actorRole in ['PATIENT', 'DOCTOR', 'PHARMACIST'] &&
+        data.action is string && data.action.size() >= 2 && data.action.size() <= 60 &&
+        data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128 &&
+        data.details is string && data.details.size() >= 1 && data.details.size() <= 400 &&
+        isTimestampValid(data.createdAt);
+    }
+
+    // --- COLLECTION RULES ---
+
+    // 1. Private User Profiles (strictly owner-only PII)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        incoming().keys().hasAll(['userId', 'displayName', 'email', 'role', 'legalAttestationAccepted', 'faceEnrolled', 'faceConsentGranted', 'deviceTrustId', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'displayName', 'email', 'role', 'licenseNumber', 'clinicName', 'certificateAuthority', 'certificateFileName', 'certificateHash', 'certificateExpiryMs', 'legalAttestationAccepted', 'faceEnrolled', 'faceConsentGranted', 'deviceTrustId', 'createdAt', 'updatedAt']) &&
+        isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidUserProfile(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'licenseNumber', 'clinicName', 'certificateAuthority', 'certificateFileName', 'certificateHash', 'certificateExpiryMs', 'legalAttestationAccepted', 'faceEnrolled', 'faceConsentGranted', 'deviceTrustId', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // 2. Non-PII Patient Clinical Directory
+    match /patient_directory/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isClinician());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || request.auth.uid in resource.data.careTeamUids);
+
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        incoming().userId == request.auth.uid &&
+        incoming().keys().hasAll(['userId', 'displayName', 'role', 'faceEnrolled', 'careTeamUids', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'displayName', 'role', 'faceEnrolled', 'careTeamUids', 'createdAt', 'updatedAt']) &&
+        isValidPatientDirectoryEntry(incoming());
+
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidPatientDirectoryEntry(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          (request.auth.uid == userId && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'faceEnrolled', 'careTeamUids', 'updatedAt'])) ||
+          (isVerifiedDoctor() && incoming().diff(existing()).affectedKeys().hasOnly(['careTeamUids', 'updatedAt']))
+        );
+
+      allow delete: if false;
+    }
+
+    // 3. Verified Doctor Directory with Legal Certificates (non-PII)
+    match /doctors/{doctorId} {
+      allow get: if isSignedIn() && isValidId(doctorId);
+      allow list: if isSignedIn() && resource.data.verified == true;
+
+      allow create: if isSignedIn() &&
+        isValidId(doctorId) &&
+        request.auth.uid == doctorId &&
+        incoming().keys().hasAll(['userId', 'displayName', 'specialty', 'licenseNumber', 'clinicName', 'certificateAuthority', 'certificateFileName', 'certificateHash', 'certificateExpiryMs', 'legalAttestationAccepted', 'verified', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'displayName', 'specialty', 'licenseNumber', 'clinicName', 'certificateAuthority', 'certificateFileName', 'certificateHash', 'certificateExpiryMs', 'legalAttestationAccepted', 'verified', 'createdAt', 'updatedAt']) &&
+        isValidDoctorProfile(incoming());
+
+      allow update: if isSignedIn() &&
+        isValidId(doctorId) &&
+        request.auth.uid == doctorId &&
+        isValidDoctorProfile(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'specialty', 'licenseNumber', 'clinicName', 'certificateAuthority', 'certificateFileName', 'certificateHash', 'certificateExpiryMs', 'legalAttestationAccepted', 'verified', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // 3b. Verified Pharmacy Directory with Legal Certificates (non-PII)
+    match /pharmacies/{pharmacyId} {
+      allow get: if isSignedIn() && isValidId(pharmacyId);
+      allow list: if isSignedIn() && resource.data.verified == true;
+
+      allow create: if isSignedIn() &&
+        isValidId(pharmacyId) &&
+        request.auth.uid == pharmacyId &&
+        incoming().keys().hasAll(['userId', 'pharmacistName', 'pharmacyName', 'licenseNumber', 'certificateAuthority', 'certificateFileName', 'certificateHash', 'certificateExpiryMs', 'legalAttestationAccepted', 'verified', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'pharmacistName', 'pharmacyName', 'licenseNumber', 'certificateAuthority', 'certificateFileName', 'certificateHash', 'certificateExpiryMs', 'legalAttestationAccepted', 'verified', 'createdAt', 'updatedAt']) &&
+        isValidPharmacyProfile(incoming());
+
+      allow update: if isSignedIn() &&
+        isValidId(pharmacyId) &&
+        request.auth.uid == pharmacyId &&
+        isValidPharmacyProfile(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['pharmacistName', 'pharmacyName', 'licenseNumber', 'certificateAuthority', 'certificateFileName', 'certificateHash', 'certificateExpiryMs', 'legalAttestationAccepted', 'verified', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // 3c. Patient Tablet Suggestion & Consultation Queue (Many doctors can review open requests)
+    match /consultation_requests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId) && (
+        resource.data.patientUid == request.auth.uid ||
+        isVerifiedDoctor()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.patientUid == request.auth.uid ||
+        resource.data.status == 'OPEN_FOR_DOCTOR_REVIEW' ||
+        resource.data.reviewingDoctorUid == request.auth.uid
+      );
+
+      allow create: if isSignedIn() &&
+        isValidId(requestId) &&
+        incoming().keys().hasAll(['patientUid', 'patientName', 'symptoms', 'suggestedTablet', 'status', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['patientUid', 'patientName', 'symptoms', 'suggestedTablet', 'suggestedDosage', 'patientNotes', 'status', 'createdAt', 'updatedAt']) &&
+        isValidConsultationRequest(incoming()) &&
+        incoming().patientUid == request.auth.uid &&
+        incoming().status == 'OPEN_FOR_DOCTOR_REVIEW';
+
+      allow update: if isSignedIn() &&
+        isValidId(requestId) &&
+        isValidConsultationRequest(incoming()) &&
+        incoming().patientUid == existing().patientUid &&
+        incoming().createdAt == existing().createdAt &&
+        existing().status == 'OPEN_FOR_DOCTOR_REVIEW' &&
+        incoming().status in ['PRESCRIBED', 'DECLINED'] &&
+        incoming().reviewingDoctorUid == request.auth.uid &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewingDoctorUid', 'reviewingDoctorName', 'doctorNotes', 'issuedPrescriptionId', 'updatedAt']) &&
+        isVerifiedDoctor();
+
+      allow delete: if false;
+    }
+
+    // 4. Numerical Face Embedding Vectors (NEVER raw images)
+    match /face_embeddings/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isVerifiedPharmacist());
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        incoming().keys().hasAll(['userId', 'embeddingVector', 'anglesCaptured', 'consentGranted', 'modelVersion', 'deviceTrustId', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'embeddingVector', 'anglesCaptured', 'consentGranted', 'modelVersion', 'deviceTrustId', 'createdAt', 'updatedAt']) &&
+        isValidFaceEmbedding(incoming());
+
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidFaceEmbedding(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['embeddingVector', 'anglesCaptured', 'consentGranted', 'modelVersion', 'deviceTrustId', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    // 5. Doctor-Signed Prescriptions (Patients CANNOT create or approve!)
+    match /prescriptions/{rxId} {
+      allow get: if isSignedIn() && isValidId(rxId) && (
+        resource.data.patientUid == request.auth.uid ||
+        resource.data.doctorUid == request.auth.uid ||
+        isVerifiedPharmacist()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.patientUid == request.auth.uid ||
+        resource.data.doctorUid == request.auth.uid ||
+        resource.data.lastDispensedByUid == request.auth.uid
+      );
+
+      allow create: if isSignedIn() &&
+        isValidId(rxId) &&
+        incoming().keys().hasAll(['patientUid', 'patientName', 'doctorUid', 'doctorName', 'doctorLicense', 'doctorSigned', 'signatureHash', 'diagnosis', 'status', 'refillLimit', 'refillsRemaining', 'dispensedCount', 'expiresAtEpochMs', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['patientUid', 'patientName', 'doctorUid', 'doctorName', 'doctorLicense', 'doctorSigned', 'signatureHash', 'diagnosis', 'notes', 'status', 'refillLimit', 'refillsRemaining', 'dispensedCount', 'expiresAtEpochMs', 'lastDispensedByUid', 'lastDispensedAt', 'createdAt', 'updatedAt']) &&
+        isValidPrescription(incoming()) &&
+        incoming().doctorUid == request.auth.uid &&
+        incoming().status == 'ACTIVE' &&
+        incoming().dispensedCount == 0 &&
+        incoming().refillsRemaining == incoming().refillLimit &&
+        isVerifiedDoctor();
+
+      allow update: if isSignedIn() &&
+        isValidId(rxId) &&
+        isValidPrescription(incoming()) &&
+        incoming().patientUid == existing().patientUid &&
+        incoming().doctorUid == existing().doctorUid &&
+        incoming().doctorLicense == existing().doctorLicense &&
+        incoming().signatureHash == existing().signatureHash &&
+        incoming().refillLimit == existing().refillLimit &&
+        incoming().createdAt == existing().createdAt &&
+        existing().status == 'ACTIVE' &&
+        (
+          (
+            isVerifiedPharmacist() &&
+            existing().refillsRemaining > 0 &&
+            incoming().refillsRemaining == existing().refillsRemaining - 1 &&
+            incoming().dispensedCount == existing().dispensedCount + 1 &&
+            incoming().lastDispensedByUid == request.auth.uid &&
+            incoming().status == (incoming().refillsRemaining == 0 ? 'COMPLETED' : 'ACTIVE') &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['refillsRemaining', 'dispensedCount', 'status', 'lastDispensedByUid', 'lastDispensedAt', 'updatedAt'])
+          ) ||
+          (
+            isVerifiedDoctor() &&
+            existing().doctorUid == request.auth.uid &&
+            incoming().status in ['ACTIVE', 'REVOKED'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedAt'])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // 6. Prescribed Medication Items (Patients CANNOT self-add or edit!)
+    match /prescription_items/{itemId} {
+      allow get: if isSignedIn() && isValidId(itemId) && (
+        resource.data.patientUid == request.auth.uid ||
+        resource.data.doctorUid == request.auth.uid ||
+        isVerifiedPharmacist()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.patientUid == request.auth.uid ||
+        resource.data.doctorUid == request.auth.uid
+      );
+
+      allow create: if isSignedIn() &&
+        isValidId(itemId) &&
+        incoming().keys().hasAll(['prescriptionId', 'patientUid', 'doctorUid', 'medicineName', 'dosage', 'frequency', 'durationDays', 'refillsAuthorized', 'dispensedCount', 'status', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['prescriptionId', 'patientUid', 'doctorUid', 'medicineName', 'dosage', 'frequency', 'durationDays', 'instructions', 'refillsAuthorized', 'dispensedCount', 'status', 'createdAt', 'updatedAt']) &&
+        isValidPrescriptionItem(incoming()) &&
+        incoming().doctorUid == request.auth.uid &&
+        incoming().dispensedCount == 0 &&
+        incoming().status == 'ACTIVE' &&
+        isVerifiedDoctor() &&
+        existsAfter(/databases/$(database)/documents/prescriptions/$(incoming().prescriptionId)) &&
+        getAfter(/databases/$(database)/documents/prescriptions/$(incoming().prescriptionId)).data.doctorUid == request.auth.uid &&
+        getAfter(/databases/$(database)/documents/prescriptions/$(incoming().prescriptionId)).data.patientUid == incoming().patientUid;
+
+      allow update: if isSignedIn() &&
+        isValidId(itemId) &&
+        isValidPrescriptionItem(incoming()) &&
+        incoming().prescriptionId == existing().prescriptionId &&
+        incoming().patientUid == existing().patientUid &&
+        incoming().doctorUid == existing().doctorUid &&
+        incoming().medicineName == existing().medicineName &&
+        incoming().dosage == existing().dosage &&
+        incoming().createdAt == existing().createdAt &&
+        existing().status == 'ACTIVE' &&
+        (
+          (
+            isVerifiedPharmacist() &&
+            incoming().dispensedCount == existing().dispensedCount + 1 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['dispensedCount', 'status', 'updatedAt'])
+          ) ||
+          (
+            isVerifiedDoctor() &&
+            existing().doctorUid == request.auth.uid &&
+            incoming().status in ['ACTIVE', 'REVOKED'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // 7. Patient Uploaded Prescriptions (Strictly Pending Doctor Verification until Doctor approves)
+    match /prescription_uploads/{uploadId} {
+      allow get: if isSignedIn() && isValidId(uploadId) && (
+        resource.data.patientUid == request.auth.uid ||
+        request.auth.uid in resource.data.reviewerUids ||
+        isVerifiedDoctor()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.patientUid == request.auth.uid ||
+        request.auth.uid in resource.data.reviewerUids ||
+        resource.data.status == 'PENDING_DOCTOR_VERIFICATION'
+      );
+
+      allow create: if isSignedIn() &&
+        isValidId(uploadId) &&
+        incoming().keys().hasAll(['patientUid', 'patientName', 'documentTitle', 'documentMimeType', 'documentHash', 'reviewerUids', 'status', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['patientUid', 'patientName', 'documentTitle', 'documentMimeType', 'documentHash', 'patientNote', 'reviewerUids', 'status', 'createdAt', 'updatedAt']) &&
+        isValidPrescriptionUpload(incoming()) &&
+        incoming().patientUid == request.auth.uid &&
+        incoming().status == 'PENDING_DOCTOR_VERIFICATION';
+
+      allow update: if isSignedIn() &&
+        isValidId(uploadId) &&
+        isValidPrescriptionUpload(incoming()) &&
+        incoming().patientUid == existing().patientUid &&
+        incoming().createdAt == existing().createdAt &&
+        existing().status == 'PENDING_DOCTOR_VERIFICATION' &&
+        incoming().status in ['APPROVED', 'REJECTED'] &&
+        incoming().verifiedDoctorUid == request.auth.uid &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'verifiedDoctorUid', 'doctorNotes', 'issuedPrescriptionId', 'updatedAt']) &&
+        isVerifiedDoctor();
+
+      allow delete: if false;
+    }
+
+    // 8. Face-Unlockable Pharmacy Pickup Passes
+    match /pharmacy_passes/{passId} {
+      allow get: if isSignedIn() && isValidId(passId) && (
+        resource.data.patientUid == request.auth.uid ||
+        isVerifiedPharmacist()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.patientUid == request.auth.uid ||
+        resource.data.redeemedByUid == request.auth.uid
+      );
+
+      allow create: if isSignedIn() &&
+        isValidId(passId) &&
+        incoming().keys().hasAll(['passCode', 'patientUid', 'patientName', 'prescriptionId', 'faceMatchScore', 'expiresAtEpochMs', 'status', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['passCode', 'patientUid', 'patientName', 'prescriptionId', 'faceMatchScore', 'expiresAtEpochMs', 'status', 'redeemedByUid', 'createdAt', 'updatedAt']) &&
+        isValidPharmacyPass(incoming()) &&
+        incoming().patientUid == request.auth.uid &&
+        incoming().status == 'ACTIVE' &&
+        exists(/databases/$(database)/documents/prescriptions/$(incoming().prescriptionId)) &&
+        get(/databases/$(database)/documents/prescriptions/$(incoming().prescriptionId)).data.patientUid == request.auth.uid &&
+        get(/databases/$(database)/documents/prescriptions/$(incoming().prescriptionId)).data.status == 'ACTIVE' &&
+        get(/databases/$(database)/documents/prescriptions/$(incoming().prescriptionId)).data.refillsRemaining > 0;
+
+      allow update: if isSignedIn() &&
+        isValidId(passId) &&
+        isValidPharmacyPass(incoming()) &&
+        incoming().patientUid == existing().patientUid &&
+        incoming().prescriptionId == existing().prescriptionId &&
+        incoming().passCode == existing().passCode &&
+        incoming().createdAt == existing().createdAt &&
+        existing().status == 'ACTIVE' &&
+        isVerifiedPharmacist() &&
+        incoming().status == 'REDEEMED' &&
+        incoming().redeemedByUid == request.auth.uid &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'redeemedByUid', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // 9. Immutable Security & Clinical Audit Logs
+    match /audit_logs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId) && resource.data.actorUid == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.actorUid == request.auth.uid;
+
+      allow create: if isSignedIn() &&
+        isValidId(logId) &&
+        incoming().keys().hasAll(['actorUid', 'actorRole', 'action', 'targetId', 'details', 'createdAt']) &&
+        incoming().keys().hasOnly(['actorUid', 'actorRole', 'action', 'targetId', 'details', 'createdAt']) &&
+        isValidAuditLog(incoming());
+
+      allow update, delete: if false;
+    }
+  }
+}

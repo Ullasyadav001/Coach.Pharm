@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">Coach Pharm</string>
+    <string name="app_subtitle">MedLock Rx • Verified Telemedicine</string>
+    <string name="auth_hero_desc">Coach Pharm clinical security illustration</string>
+    <string name="empty_rx_desc">No active prescriptions yet</string>
+    <string name="doctor_portal_desc">Verified Doctor Portal emblem</string>
+    <string name="pharmacy_pass_desc">Encrypted Pharmacy Pickup Pass background</string>
+    <string name="doctor_required_error">Prescription required from a verified doctor</string>
+</resources>
