@@ -9,3 +9,4 @@ A zero-trust digital prescription, consultation, and pharmacy verification app b
 - **Security & Backend:** Powered by Firebase Authentication, Cloud Firestore, Firestore Security Rules, and Firebase App Check (Play Integrity).
 
 
+https://github.com/Ullasyadav001/Coach.Pharm/releases/download/v1.0.0/Coach.Pharm.apk
